@@ -2730,10 +2730,14 @@ bool copy_view(id<MTLBuffer> buf, u32 dw, const DisplayView<DisplayImage> &v, u6
     return true;
 }
 // calls fn with the view of a display image (buf: its pixels, rows of dw), in place
+// (in a pool: the UI thread, which calls it for each new screen image, has none that drains, and ARC autoreleases
+// buf for its `contents`, an inner pointer)
 void view_pixels(id<MTLBuffer> buf, u32 dw, const DisplayView<DisplayImage> &v, const std::function<void(const ScreenImage &)> &fn) {
-    ScreenImage si{(const u32 *)buf.contents + (size_t)v.y0 * dw + v.x0, (int)v.w, (int)v.h, (int)dw, {}};
-    si.copy_to = [&](u64 image) { return copy_view(buf, dw, v, image); };
-    fn(si);
+    @autoreleasepool {
+        ScreenImage si{(const u32 *)buf.contents + (size_t)v.y0 * dw + v.x0, (int)v.w, (int)v.h, (int)dw, {}};
+        si.copy_to = [&](u64 image) { return copy_view(buf, dw, v, image); };
+        fn(si);
+    }
 }
 void with_view(const DisplayView<DisplayImage> &v, const std::function<void(const ScreenImage &)> &fn) {
     if (v.d->cb) [v.d->cb waitUntilCompleted];
