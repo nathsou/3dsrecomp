@@ -10,8 +10,17 @@ namespace gpu {
 
 const HwBackend *g_hw = nullptr;
 
+#ifdef _WIN32
+const HwBackend *metal_backend() { return nullptr; }
+#ifdef RECOMP_VULKAN
+const HwBackend *vulkan_backend();
+#else
+const HwBackend *vulkan_backend() { return nullptr; }
+#endif
+#else
 __attribute__((weak)) const HwBackend *metal_backend() { return nullptr; }
 __attribute__((weak)) const HwBackend *vulkan_backend() { return nullptr; }
+#endif
 
 namespace {
 // settings given before a backend started, applied when one does

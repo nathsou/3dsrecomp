@@ -7,7 +7,16 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 #include "platform.h"
+#ifdef _WIN32
+#include <process.h>
+#include <stdlib.h>
+static void setenv_compat(const char *k, const char *v) { _putenv_s(k, v); }
+static void unsetenv_compat(const char *k) { _putenv_s(k, ""); }
+#else
 #include <unistd.h>
+static void setenv_compat(const char *k, const char *v) { setenv(k, v, 1); }
+static void unsetenv_compat(const char *k) { unsetenv(k); }
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -291,10 +300,10 @@ void frontend_init() {
     if (kernel::deterministic()) {
         // the same pictures every run: GPU work done before the game hears it is (transfers, shaders), at a fixed
         // resolution unless one is asked for
-        setenv("GPU_SYNC_SHADERS", "1", 1);
-        setenv("GPU_METAL_EAGER", "1", 1);
-        setenv("GPU_EAGER", "1", 1);
-        setenv("GPU_SCALE", "1", 0);
+        setenv_compat("GPU_SYNC_SHADERS", "1");
+        setenv_compat("GPU_METAL_EAGER", "1");
+        setenv_compat("GPU_EAGER", "1");
+        if (!getenv("GPU_SCALE")) setenv_compat("GPU_SCALE", "1");
         kernel::det_set_hooks({det_vblank, hid_tick, kernel::dsp_tick});
     }
     if (!TARGET_OS_IOS && touch::enabled()) SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");  // the mouse is a finger
@@ -414,16 +423,20 @@ extern std::string g_start_game;  // main.cpp: (multi-game app) the game playing
     _exit(0);
 #endif
     LOG("frontend: restarting\n");
-    unsetenv("RECOMP_INPUT");  // a test script runs once
+    unsetenv_compat("RECOMP_INPUT");  // a test script runs once
+#ifdef _WIN32
+    if (const std::string exe = platform::exe_path(); !exe.empty()) _execv(exe.c_str(), g_argv);
+#else
     if (const std::string exe = platform::exe_path(); !exe.empty()) execv(exe.c_str(), g_argv);
+#endif
     FATAL("cannot restart: %s\n", strerror(errno));
 }
 void frontend_restart() {
-    if (!g_start_game.empty()) setenv("RECOMP_START_GAME", g_start_game.c_str(), 1);  // the same game, not the list
+    if (!g_start_game.empty()) setenv_compat("RECOMP_START_GAME", g_start_game.c_str());  // the same game, not the list
     relaunch("Open the app again to restart the game.");
 }
 void frontend_choose_game() {
-    unsetenv("RECOMP_START_GAME");
+    unsetenv_compat("RECOMP_START_GAME");
     relaunch("Open the app again to choose another game.");
 }
 void frontend_quit() {

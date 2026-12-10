@@ -24,7 +24,20 @@
 
 #include <shaderc/shaderc.h>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#ifdef DrawState
+#undef DrawState
+#endif
+#else
 #include <pthread.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -1327,7 +1340,10 @@ VkPipeline build_pipeline(const DrawState &ds) {
 
 // (as platform::set_thread_name, which the gpu_test tools do not link)
 void name_thread(const char *n) {
-#ifdef __APPLE__
+#ifdef _WIN32
+    wchar_t wn[64];
+    if (n && MultiByteToWideChar(CP_UTF8, 0, n, -1, wn, 64) > 0) SetThreadDescription(GetCurrentThread(), wn);
+#elif defined(__APPLE__)
     pthread_setname_np(n);
 #else
     pthread_setname_np(pthread_self(), n);
@@ -1917,6 +1933,9 @@ bool init_device() {
     ici.ppEnabledLayerNames = layers.data();
     ici.enabledExtensionCount = (u32)iexts.size();
     ici.ppEnabledExtensionNames = iexts.data();
+#ifdef _WIN32
+    if (!getenv("DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1")) _putenv_s("DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1", "1");
+#endif
     if (vkCreateInstance(&ici, nullptr, &inst) != VK_SUCCESS) {
         LOG("gpu vulkan: no Vulkan instance, using the software renderer\n");
         return false;

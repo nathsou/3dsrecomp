@@ -10,6 +10,14 @@
 //
 // Elsewhere (macOS), the page is protected entirely and the fault addresses are sampled: watch_report() prints
 // which host functions touched the 16 KiB page, as a histogram, at the end of the run or before a fatal error.
+#ifdef _WIN32
+#include <cstdint>
+using u32 = uint32_t;
+void watch_arm(u32, u32) {}
+void watch_init() {}
+void watch_poll() {}
+void watch_report() {}
+#else
 #include <dlfcn.h>
 #include <execinfo.h>
 #include <signal.h>
@@ -193,3 +201,4 @@ void watch_report() {
     for (auto &kv : hits) by_fn[symbol_of((void *)kv.first)] += kv.second;
     for (auto &kv : by_fn) LOG("[watch] %8llu %s\n", (unsigned long long)kv.second, kv.first.c_str());
 }
+#endif

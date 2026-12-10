@@ -1,9 +1,20 @@
 // Kernel objects, scheduler and SVCs.
 #include "kernel.h"
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <process.h>
+#else
 #include <dlfcn.h>
 #include <pthread.h>
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -421,6 +432,10 @@ static u32 alloc_tls() {
 
 static void thread_exit_locked(Thread *t, Lock &lk);
 
+#ifdef _WIN32
+struct ThreadExitSignal {};
+#endif
+
 static void *thread_main(void *arg) {
     Thread *t = (Thread *)arg;
     tls_thread = t;
@@ -431,11 +446,27 @@ static void *thread_main(void *arg) {
         Lock lk(kmutex);
         t->cv.wait(lk, [&] { return running == t; });
     }
+#ifdef _WIN32
+    try {
+        run_guest(&t->cpu);
+        Lock lk(kmutex);
+        thread_exit_locked(t, lk);
+    } catch (const ThreadExitSignal &) {
+    }
+#else
     run_guest(&t->cpu);
     Lock lk(kmutex);
     thread_exit_locked(t, lk);
+#endif
     return nullptr;
 }
+
+#ifdef _WIN32
+static unsigned __stdcall thread_main_win32(void *arg) {
+    thread_main(arg);
+    return 0;
+}
+#endif
 
 std::shared_ptr<Thread> create_thread(u32 entry, u32 arg, u32 stack_top, s32 prio, bool start) {
     auto t = std::make_shared<Thread>();
@@ -451,6 +482,12 @@ std::shared_ptr<Thread> create_thread(u32 entry, u32 arg, u32 stack_top, s32 pri
     t->cpu.fpscr = 0x03C00000;  // RunFast: default NaN, flush to zero (what the SDK sets)
     t->cpu.thread = t.get();
     threads.push_back(t);
+#ifdef _WIN32
+    HANDLE h = (HANDLE)_beginthreadex(nullptr, 64 << 20, thread_main_win32, t.get(), STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    if (!h) FATAL("_beginthreadex failed\n");
+    t->host_id = platform::thread_handle(h);
+    CloseHandle(h);
+#else
     pthread_attr_t attr;
     pthread_attr_init(&attr);
     pthread_attr_setstacksize(&attr, 64 << 20);
@@ -458,6 +495,7 @@ std::shared_ptr<Thread> create_thread(u32 entry, u32 arg, u32 stack_top, s32 pri
     if (pthread_create(&pt, &attr, thread_main, t.get())) FATAL("pthread_create failed\n");
     t->host_id = platform::thread_handle(pt);
     pthread_detach(pt);
+#endif
     if (schedlog_thread() >= 0) LOG("[sched] thread %u made: entry %08x, priority %d\n", t->id, entry, prio);
     if (start) make_ready(t.get());
     return t;
@@ -486,7 +524,11 @@ static void thread_exit_locked(Thread *t, Lock &lk) {
         next->cv.notify_one();
     }
     lk.unlock();
+#ifdef _WIN32
+    throw ThreadExitSignal{};
+#else
     pthread_exit(nullptr);
+#endif
 }
 
 // ---------------------------------------------------------------- memory bookkeeping
@@ -1125,7 +1167,11 @@ void svc_dispatch(CPU *c, u32 imm) {
         thread_local u32 window_calls;
         if (++window_calls == 64) {
             const u64 now = real_ns();
+#ifdef _WIN32
+            if (now - window_start < 64000) SwitchToThread();
+#else
             if (now - window_start < 64000) usleep(30);
+#endif
             window_start = real_ns();
             window_calls = 0;
         }
@@ -1146,6 +1192,10 @@ void svc_dispatch(CPU *c, u32 imm) {
 // The guest functions (f_<address>) on a thread's host stack, innermost first: a thread that spins without SVCs
 // shows only a stale pc otherwise, and a waiting one shows where it waits from.
 static std::string guest_backtrace(Thread *t) {
+#ifdef _WIN32
+    (void)t;
+    return "";
+#else
     if (!t->host_id || platform::is_current_thread(t->host_id)) return "";
     uint64_t pcs[64];
     const int n = platform::sample_thread_pcs(t->host_id, pcs, 64);
@@ -1160,6 +1210,7 @@ static std::string guest_backtrace(Thread *t) {
         out += di.dli_sname + 2;
     }
     return out;
+#endif
 }
 
 // Debugging (RECOMP_MEMDUMP): the data/bss segment and every mapped region, one file each

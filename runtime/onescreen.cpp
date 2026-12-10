@@ -656,11 +656,19 @@ std::string host_label(u32 bit) {
 std::string clock_text() {
     const time_t t = time(nullptr) + (time_t)g_settings.clock_offset;
     struct tm tm;
+#ifdef _WIN32
+    localtime_s(&tm, &t);
+    char b[32];
+    strftime(b, sizeof b, "%I:%M %p", &tm);
+    std::string s = b;
+    return s[0] == '0' ? s.substr(1) : s;
+#else
     localtime_r(&t, &tm);
     char b[32];
     strftime(b, sizeof b, "%l:%M %p", &tm);
     std::string s = b;
     return s[0] == ' ' ? s.substr(1) : s;
+#endif
 }
 
 // whether an overlay target can be used now (else its input plays its own 3DS button)

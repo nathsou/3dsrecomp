@@ -1,5 +1,5 @@
 // PICA200 command processing, register side effects, thread pool and shared helpers.
-#include <pthread.h>
+#include "platform.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -178,11 +178,7 @@ inline void run_items(u32 gen, u32 tid) {
 }
 
 void worker_main(u32 tid) {
-#ifdef __APPLE__
-    pthread_setname_np("gpu-pool");
-#else
-    pthread_setname_np(pthread_self(), "gpu-pool");
-#endif
+    platform::set_thread_name("gpu-pool");
     u32 seen = 0;
     for (;;) {
         u32 gen;

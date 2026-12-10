@@ -148,7 +148,11 @@ inline std::string sign(const std::string &method, const std::string &path, std:
                         const std::string &secret, time_t now, const std::string &service = "s3") {
     char date[32], day[16];
     struct tm tm;
+#ifdef _WIN32
+    gmtime_s(&tm, &now);
+#else
     gmtime_r(&now, &tm);
+#endif
     strftime(date, sizeof date, "%Y%m%dT%H%M%SZ", &tm);
     strftime(day, sizeof day, "%Y%m%d", &tm);
     headers.push_back({"x-amz-date", date});

@@ -25,8 +25,15 @@ void set_game_cros(const GuestCro *cros, u32 count) {
 extern "C" {
 extern const GuestCro guest_cros[];
 extern const u32 guest_cro_count;
+#ifdef _WIN32
+const GuestCro guest_cros_default[1] = {};
+const u32 guest_cro_count_default = 0;
+#pragma comment(linker, "/alternatename:guest_cros=guest_cros_default")
+#pragma comment(linker, "/alternatename:guest_cro_count=guest_cro_count_default")
+#else
 __attribute__((weak)) const GuestCro guest_cros[1] = {};
 __attribute__((weak)) const u32 guest_cro_count = 0;
+#endif
 }
 #endif
 

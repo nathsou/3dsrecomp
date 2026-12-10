@@ -175,7 +175,11 @@ std::string clock_text(const char *fmt) {
 void shift_clock(int tm::*field, int dir) {
     time_t now = time(nullptr), t = now + (time_t)g_settings.clock_offset;
     tm lt;
+#ifdef _WIN32
+    localtime_s(&lt, &t);
+#else
     localtime_r(&t, &lt);
+#endif
     lt.*field += dir;
     lt.tm_isdst = -1;
     g_settings.clock_offset = (s64)(mktime(&lt) - now);

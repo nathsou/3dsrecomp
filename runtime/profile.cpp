@@ -155,6 +155,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -175,8 +176,15 @@ void set_game_classes(const GuestClass *c, u32 count) {
 extern "C" {
 extern const GuestClass guest_classes[];
 extern const u32 guest_class_count;
+#ifdef _WIN32
+const GuestClass guest_classes_default[1] = {};
+const u32 guest_class_count_default = 0;
+#pragma comment(linker, "/alternatename:guest_classes=guest_classes_default")
+#pragma comment(linker, "/alternatename:guest_class_count=guest_class_count_default")
+#else
 __attribute__((weak)) const GuestClass guest_classes[1] = {};
 __attribute__((weak)) const u32 guest_class_count = 0;
+#endif
 }
 static const GuestClass *const game_classes = guest_classes;
 static const u32 &game_class_count = guest_class_count;
@@ -1162,7 +1170,23 @@ bool load() {
         return false;
     }
     std::string line, err;
-    for (int n = 1; std::getline(in, line); n++)
+    if (std::getline(in, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        if (line.size() > 4 && line.compare(line.size() - 4, 4, ".txt") == 0 && line.find(' ') == std::string::npos) {
+            std::string target = (std::filesystem::path(path).parent_path() / line).lexically_normal().string();
+            std::ifstream linked(target);
+            if (linked) {
+                path = target;
+                in = std::move(linked);
+                line.clear();
+            }
+        }
+    }
+    if (!line.empty() && !parse_line(line, err)) {
+        LOG("[profile] %s:1: %s\n", path.c_str(), err.c_str());
+        err.clear();
+    }
+    for (int n = 2; std::getline(in, line); n++)
         if (!parse_line(line, err)) {
             LOG("[profile] %s:%d: %s\n", path.c_str(), n, err.c_str());
             err.clear();

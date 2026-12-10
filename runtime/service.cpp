@@ -60,8 +60,9 @@ u32 service_request(std::shared_ptr<Session> s, Thread *t, Lock &lk) {
     if (g_verbose >= 2) LOG("[ipc] %s cmd %08x\n", s->service->name.c_str(), ipc.word(0));
     u32 cmd = ipc.word(0);
     s->service->handle(ipc);
-    if (g_verbose && (ipc.word(1) & 0x80000000))
-        LOG("[ipc] %s cmd %08x -> error %08x\n", s->service->name.c_str(), cmd, ipc.word(1));
+    u32 res = r32(ipc.buf + 4);
+    if (g_verbose && (res & 0x80000000))
+        LOG("[ipc] %s cmd %08x -> error %08x\n", s->service->name.c_str(), cmd, res);
     return RES_OK;
 }
 

@@ -1,8 +1,9 @@
 // Logging, guest memory reservation, and the address -> recompiled function dispatcher.
+#ifndef _WIN32
 #include <sys/mman.h>
 #include <unistd.h>
-
 #include <dlfcn.h>
+#endif
 #include "platform.h"
 
 #include <algorithm>
@@ -90,11 +91,16 @@ static u32 hle_next = HLE_BASE;
 void init() {
     // 4 GiB for the guest address space plus a guard so unaligned accesses at the top stay mapped
     size_t size = (1ull << 32) + 0x10000;
+#ifdef _WIN32
+    void *p = platform::win32_reserve_guest_memory(size);
+    if (!p) FATAL("cannot reserve guest memory\n");
+#else
     void *p = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
     if (p == MAP_FAILED)
         FATAL(TARGET_OS_IOS ? "cannot reserve guest memory (an iPhone or iPad needs the app signed with the Extended "
                               "Virtual Addressing capability)\n"
                             : "cannot reserve guest memory\n");
+#endif
     g_mem = (u8 *)p;
 }
 
@@ -197,7 +203,7 @@ static const GuestEntry *lazy_lookup(u32 addr) {
 }
 
 static bool lazy_compile(u32 addr) {
-#if defined(RECOMP_SOURCE_DIR) && !TARGET_OS_IOS && !defined(RECOMP_MODULES)  // (iOS has no compiler to run)
+#if defined(RECOMP_SOURCE_DIR) && !TARGET_OS_IOS && !defined(RECOMP_MODULES) && !defined(_WIN32)  // (iOS has no compiler to run)
     std::string root = RECOMP_SOURCE_DIR;
     std::string game = RECOMP_GAME;
     char gamedir[4096];

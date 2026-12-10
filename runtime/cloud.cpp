@@ -23,9 +23,15 @@
 #include "rt.h"
 #include "s3.h"
 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <sys/stat.h>
+#else
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -156,12 +162,16 @@ static std::string secret_get(const std::string &kid) {  // "<key ID> <secret>"
     f >> id >> secret;
     return id == kid ? secret : "";
 }
-static void secret_clear(const std::string &kid) { (void)kid; unlink(secret_path().c_str()); }
+static void secret_clear(const std::string &kid) { (void)kid; remove(secret_path().c_str()); }
 static bool secret_set(const std::string &kid, const std::string &secret) {
     std::string tmp = secret_path() + ".tmp";
-    unlink(tmp.c_str());
+    remove(tmp.c_str());
+#ifdef _WIN32
+    FILE *f = fopen(tmp.c_str(), "w");
+#else
     int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);  // (only this user can read it)
     FILE *f = fd >= 0 ? fdopen(fd, "w") : nullptr;
+#endif
     if (!f) return false;
     bool ok = fprintf(f, "%s %s\n", kid.c_str(), secret.c_str()) > 0;
     ok = !fclose(f) && ok;
@@ -235,11 +245,19 @@ static void collect(const fs::path &dir, const std::string &rel, std::vector<Ent
     for (auto &n : names) {
         fs::path p = dir / n;
         struct stat st;
-        if (stat(p.c_str(), &st)) continue;
+        if (stat(p.string().c_str(), &st)) continue;
+#ifdef _WIN32
+        if (st.st_mode & _S_IFDIR) {
+#else
         if (S_ISDIR(st.st_mode)) {
+#endif
             out.push_back({rel + n, p, true});
             collect(p, rel + n + "/", out, s);
+#ifdef _WIN32
+        } else if (st.st_mode & _S_IFREG) {
+#else
         } else if (S_ISREG(st.st_mode)) {
+#endif
             out.push_back({rel + n, p, false});
             s->any = true;
             if (st.st_mtime > s->newest) s->newest = st.st_mtime;
@@ -274,7 +292,7 @@ static void tar_add(std::string &t, const std::string &name, const std::string &
     t.append((512 - data.size() % 512) % 512, '\0');
 }
 static bool read_file(const fs::path &p, std::string *out) {
-    FILE *f = fopen(p.c_str(), "rb");
+    FILE *f = fopen(p.string().c_str(), "rb");
     if (!f) return false;
     out->clear();
     char buf[1 << 16];
@@ -351,8 +369,12 @@ static bool tar_extract(const std::string &t, const fs::path &dst, std::string *
         fs::path p = dst / e.name;
         if (e.dir) { fs::create_directories(p, ec); continue; }
         fs::create_directories(p.parent_path(), ec);
-        FILE *f = fopen(p.c_str(), "wb");
+        FILE *f = fopen(p.string().c_str(), "wb");
+#ifdef _WIN32
+        bool ok = f && fwrite(t.data() + e.off, 1, e.size, f) == e.size && !fflush(f) && !_commit(_fileno(f));
+#else
         bool ok = f && fwrite(t.data() + e.off, 1, e.size, f) == e.size && !fflush(f) && !fsync(fileno(f));
+#endif
         if (f) ok = !fclose(f) && ok;
         if (!ok) { *why = "could not write " + p.string() + ": " + strerror(errno); return false; }
     }
@@ -374,10 +396,10 @@ static State state_read(const fs::path &dir) {
 }
 static void state_write(const fs::path &dir, const State &s) {
     fs::path tmp = dir / ".cloud.tmp";
-    FILE *f = fopen(tmp.c_str(), "w");
+    FILE *f = fopen(tmp.string().c_str(), "w");
     if (!f) return;
     fprintf(f, "hash=%s\nsaved=%lld\n", s.hash.c_str(), (long long)s.saved);
-    if (!fclose(f)) rename(tmp.c_str(), (dir / ".cloud").c_str());
+    if (!fclose(f)) rename(tmp.string().c_str(), (dir / ".cloud").string().c_str());
 }
 // When the save here was saved: as synced, or (changed since) its newest file's time. No save: when it was deleted
 // (cloud_deleted), else never.
@@ -449,7 +471,11 @@ static double mono() { return std::chrono::duration<double>(std::chrono::steady_
 static std::string fmt_time(time_t t, const char *f = "%a %d %b, %H:%M") {
     char s[64];
     struct tm tm;
+#ifdef _WIN32
+    localtime_s(&tm, &t);
+#else
     localtime_r(&t, &tm);
+#endif
     strftime(s, sizeof s, f, &tm);
     return s;
 }

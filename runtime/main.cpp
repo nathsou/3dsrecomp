@@ -1,5 +1,7 @@
 // Entry point: loads the game files, boots the HLE kernel and runs the host frontend.
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 #include "cloud.h"
 #include "frontend.h"
@@ -10,7 +12,9 @@
 #include "settings.h"
 
 #include <SDL3/SDL.h>
+#ifndef _WIN32
 #include <dlfcn.h>
+#endif
 #include <sys/stat.h>
 
 #include "platform.h"

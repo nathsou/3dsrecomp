@@ -21,7 +21,9 @@
 #define TARGET_OS_OSX 0
 #endif
 
+#ifndef _WIN32
 #include <pthread.h>
+#endif
 
 #include <cstdint>
 #include <string>
@@ -47,7 +49,12 @@ void set_thread_name(const char *name);
 std::string thread_cpu_report(double span_s);
 // Sampling another thread's stack (thread dumps show the guest functions a thread is in): a handle for the thread
 // (0: none), whether it is the calling one, and the return addresses on its stack, innermost first (pc first)
+#ifdef _WIN32
+uint64_t thread_handle(void *t);
+void *win32_reserve_guest_memory(size_t size);
+#else
 uint64_t thread_handle(pthread_t t);
+#endif
 bool is_current_thread(uint64_t handle);
 int sample_thread_pcs(uint64_t handle, uint64_t *pcs, int max);
 // the program counter of a signal's ucontext_t (SIGSEGV handlers)

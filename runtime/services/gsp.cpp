@@ -1,7 +1,9 @@
 // gsp::Gpu: GPU access rights, the interrupt relay queue, GX commands and framebuffer swaps.
 // GX commands run asynchronously on the GPU (host main) thread, which signals their interrupts.
+#include <array>
 #include <condition_variable>
 #include <deque>
+#include <filesystem>
 #include <sys/stat.h>
 
 #include "../gpu_iface.h"
@@ -126,7 +128,7 @@ static void dump_write(const std::string &path, u32 va, u32 size) {
 
 static void dump_begin() {
     dump_dir = "dump_" + std::to_string(cur_frame);
-    mkdir(dump_dir.c_str(), 0755);
+    std::filesystem::create_directories(dump_dir);
     dump_write(dump_dir + "/fcram.bin", mem::LINEAR_BASE, mem::LINEAR_SIZE);
     dump_write(dump_dir + "/vram.bin", mem::VRAM_BASE, mem::VRAM_SIZE);
     gpu::save_state((dump_dir + "/gpustate.bin").c_str());

@@ -3,7 +3,9 @@
 // (Japanese names, symbols). Images match text.mm's: the line's ascent and descent plus a pixel of margin.
 #include "text.h"
 
+#ifndef _WIN32
 #include <fontconfig/fontconfig.h>
+#endif
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_GLYPH_H
@@ -38,9 +40,13 @@ struct Face {
 struct Fonts {
     FT_Library lib = nullptr;
     std::unique_ptr<Face> regular, bold;
+#ifdef _WIN32
+    std::vector<std::unique_ptr<Face>> fallbacks;
+#else
     FcFontSet *fallback = nullptr;                    // after the regular one, in Fontconfig's order
     std::map<int, std::unique_ptr<Face>> fallbacks;   // (opened when a character needs one)
     std::map<int, FcCharSet *> charsets;
+#endif
 };
 
 std::mutex mx;
@@ -55,6 +61,42 @@ std::unique_ptr<Face> open_face(const char *file, int index) {
     return f;
 }
 
+#ifdef _WIN32
+static std::string win_font_path(const char *name) {
+    const char *wd = getenv("WINDIR");
+    return std::string(wd ? wd : "C:\\Windows") + "\\Fonts\\" + name;
+}
+
+Fonts *get_fonts() {
+    if (fonts) return fonts->regular ? fonts : nullptr;
+    fonts = new Fonts;
+    if (FT_Init_FreeType(&fonts->lib)) {
+        LOG("text: no FreeType, overlays have no text\n");
+        return nullptr;
+    }
+    fonts->regular = open_face(win_font_path("segoeui.ttf").c_str(), 0);
+    if (!fonts->regular) fonts->regular = open_face(win_font_path("arial.ttf").c_str(), 0);
+    fonts->bold = open_face(win_font_path("segoeuib.ttf").c_str(), 0);
+    if (!fonts->bold) fonts->bold = open_face(win_font_path("segoeui.ttf").c_str(), 0);
+    if (!fonts->regular) {
+        LOG("text: no Windows sans-serif font found, overlays have no text\n");
+        return nullptr;
+    }
+    for (const char *fb : {"seguisym.ttf", "msgothic.ttc", "YuGothR.ttc", "malgun.ttf"}) {
+        if (auto f = open_face(win_font_path(fb).c_str(), 0)) fonts->fallbacks.push_back(std::move(f));
+    }
+    LOG("text: %s %s\n", fonts->regular->ft->family_name, fonts->regular->ft->style_name);
+    return fonts;
+}
+
+Face *face_for(Face *own, uint32_t cp) {
+    if (FT_Get_Char_Index(own->ft, cp) || cp < 0x20) return own;
+    for (auto &f : fonts->fallbacks) {
+        if (FT_Get_Char_Index(f->ft, cp)) return f.get();
+    }
+    return own;
+}
+#else
 std::unique_ptr<Face> match(const char *pattern) {
     FcPattern *p = FcNameParse((const FcChar8 *)pattern);
     FcConfigSubstitute(nullptr, p, FcMatchPattern);
@@ -123,6 +165,7 @@ Face *face_for(Face *own, uint32_t cp) {
     }
     return own;  // (its "missing" box)
 }
+#endif
 
 struct Glyph {
     Face *face;

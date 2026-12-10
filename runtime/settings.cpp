@@ -73,8 +73,13 @@ void settings_load() {
     s.pip_size = std::clamp(s.pip_size, 15, 80);
     s.hud = std::clamp(s.hud, 0, 2);
     // the GPU backend reads these once at startup; an environment variable given at launch wins
+#ifdef _WIN32
+    if (!getenv("GPU_MSAA")) _putenv_s("GPU_MSAA", std::to_string(s.msaa).c_str());
+    if (!getenv("GPU_ANISO")) _putenv_s("GPU_ANISO", std::to_string(s.aniso).c_str());
+#else
     setenv("GPU_MSAA", std::to_string(s.msaa).c_str(), 0);
     setenv("GPU_ANISO", std::to_string(s.aniso).c_str(), 0);
+#endif
 }
 
 void settings_save() {
@@ -118,7 +123,7 @@ std::string save_summary() {
     time_t newest = 0;
     for (auto it = fs::recursive_directory_iterator(p, ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
         struct stat st;
-        if (it->is_regular_file(ec) && stat(it->path().c_str(), &st) == 0) newest = std::max(newest, st.st_mtime);
+        if (it->is_regular_file(ec) && stat(it->path().string().c_str(), &st) == 0) newest = std::max(newest, st.st_mtime);
     }
     u64 bytes = dir_bytes(p) + dir_bytes(kernel::save_root() + "/extdata");
     char when[64] = "";
@@ -151,7 +156,7 @@ bool save_backup_now(const std::string &suffix) {
             return false;
         }
     }
-    LOG("[saves] backed up to %s\n", dst.c_str());
+    LOG("[saves] backed up to %s\n", dst.string().c_str());
     return true;
 }
 
